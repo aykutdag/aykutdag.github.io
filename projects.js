@@ -235,7 +235,7 @@ window.PROJECTS = [
     group: "research", glyph: "thesis", slug: "immaterial-architectural-space",
     title: "Immaterial Architectural Space: A Pneumatic Modular System",
     short: "Immaterial Space",
-    meta: "İTÜ · 2025–ongoing · M.Sc. thesis",
+    meta: "İTÜ · 2025–2026 · M.Sc. thesis",
     text: [
       "This thesis asks whether the designed movement of a flexible material can be used to control perceived absence in an interior space. It proposes a pneumatic modular system modelled on the morphology of the lung: a branching air network, sized according to Murray’s Law, feeds a field of Voronoi cells that act like alveoli. The module is cast in soft silicone and restrained by a 3D-printed constraint network, so that air pressure supplied by a pump becomes a controlled change in the surface.",
       "The research follows a Research through Design approach combined with material-based integrated computational design, in two phases. In the digital phase the module is generated in Grasshopper, inflated with particle-spring physics in Kangaroo 2 and optimised with multi-objective evolutionary search in Wallacei X. In the physical phase, FDM-printed negative moulds and TPU constraint networks are used to cast silicone modules, which are inflated and measured against the digital prediction.",
@@ -246,7 +246,7 @@ window.PROJECTS = [
       ["Project", "Immaterial Architectural Space: A Proposal for a Pneumatic Modular System"],
       ["Programme", "M.Sc. Architectural Design Computing, Istanbul Technical University"],
       ["Advisor", "Assoc. Prof. Dr. Sevil Yazıcı"],
-      ["Date", "2025–ongoing (final defence January 2027)"],
+      ["Date", "2025–2026 (final defence January 2027)"],
       ["Type", "M.Sc. thesis"],
       ["Tools", "Rhino, Grasshopper, Python, Kangaroo 2, Wallacei X, FDM printing (PLA, TPU), silicone casting"]
     ],
