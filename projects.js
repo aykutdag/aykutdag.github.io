@@ -237,10 +237,11 @@ window.PROJECTS = [
     short: "Immaterial Space",
     meta: "İTÜ · 2025–2026 · M.Sc. thesis",
     text: [
-      "This thesis asks whether the designed movement of a flexible material can be used to control perceived absence in an interior space. It proposes a pneumatic modular system modelled on the morphology of the lung: a branching air network, sized according to Murray’s Law, feeds a field of Voronoi cells that act like alveoli. The module is cast in soft silicone and restrained by a 3D-printed constraint network, so that air pressure supplied by a pump becomes a controlled change in the surface.",
-      "The research follows a Research through Design approach combined with material-based integrated computational design, in two phases. In the digital phase the module is generated in Grasshopper, inflated with particle-spring physics in Kangaroo 2 and optimised with multi-objective evolutionary search in Wallacei X. In the physical phase, FDM-printed negative moulds and TPU constraint networks are used to cast silicone modules, which are inflated and measured against the digital prediction.",
-      "When the module is inflated, its silicone membrane stretches and thins. More light passes through, and the surface seems to dissolve. The thesis asks whether this designed change can be used to control how present a wall or ceiling feels in an interior.",
-      "Three principles are taken from the lung: a branching air network sized by Murray’s Law, a cellular packing of soft chambers based on the alveoli, and a membrane whose thickness responds to pressure. Surfactant, gas exchange and self-repair are not transferred."
+      "Jonathan Hill describes the immaterial in architecture not as the absence of matter but as its perceived absence. This thesis brings that idea from observation into material-based computational design: a pressure-driven silicone module whose membranes stretch and thin as they inflate, so that light and visibility through a spatial boundary can change while the material stays in place.",
+      "The module is modelled on the cellular morphology of the alveoli in the human lung. Air enters from a single inlet through an asymmetrically branching channel network, and Voronoi cells grow from the ends of its branches. Two mirror-symmetric silicone membranes are joined by a semi-flexible TPU lattice embedded at their parting plane.",
+      "In the digital phase the module is defined by six genes, inflated with particle-spring physics in Kangaroo 2 and optimised in Wallacei X for flow resistance, expansion and estimated light transmission, with the lattice’s share of the plan as a secondary objective. From 2,880 evaluated designs and a Pareto set of 66, the eight-cell design closest to the ideal point was selected; four- and sixteen-cell versions were derived from it for comparison.",
+      "The case study, Adaptomer, is conceived as a 600 × 600 × 60 mm interior partition element and fabricated at 1:5, with 3D-printed moulds and Ecoflex 00-50 silicone. The modules were inflated in pressure steps set by an open water column. At a depth of 30 cm the four-, eight- and sixteen-cell modules expanded by 142.1%, 47.1% and 44.9%, without tearing.",
+      "At 50 cm, relative illuminance behind the module changed by +19.5% with four cells, +4.4% with eight and −2.0% with sixteen; each step was recorded once, so the small decrease is not read as a robust effect. These are relative readings from a light sensor, not calibrated transmittance. The digital estimates and the measurements share the same order, which is read as a correspondence in direction rather than a quantitative validation. Two speculative scenarios, an inner skin behind a window and an interior partition, show how the modules could form a full-scale surface."
     ],
     credits: [
       ["Project", "Immaterial Architectural Space: A Proposal for a Pneumatic Modular System"],
@@ -248,9 +249,10 @@ window.PROJECTS = [
       ["Advisor", "Assoc. Prof. Dr. Sevil Yazıcı"],
       ["Date", "2025–2026 (final defence January 2027)"],
       ["Type", "M.Sc. thesis"],
-      ["Tools", "Rhino, Grasshopper, Python, Kangaroo 2, Wallacei X, FDM printing (PLA, TPU), silicone casting"]
+      ["Tools", "Rhino, Grasshopper, Python, Kangaroo 2, Wallacei X, Arduino, 3D printing, silicone casting"]
     ],
-    duties: ["Research design and methodology", "Computational form-finding and optimisation", "Mould design and 3D printing", "Silicone casting, inflation tests and measurement"],
+    duties: ["Research design and methodology", "Computational form-finding and optimisation", "Mould design and 3D printing", "Silicone casting, test rig, inflation and light measurements"],
+    credit: "Scenario images made with an AI image model (Gemini) from the author’s own models",
     images: ["img/thesis-1.jpg", "img/thesis-2.jpg", "img/thesis-3.jpg", "img/thesis-4.jpg", "img/thesis-5.jpg", "img/thesis-6.jpg", "img/thesis-7.jpg", "img/thesis-8.jpg", "img/thesis-9.jpg", "img/thesis-10.jpg", "img/thesis-11.jpg", "img/thesis-12.jpg", "img/thesis-13.jpg", "img/thesis-14.jpg", "img/thesis-15.jpg"],
     x: 0.80, y: 0.80
   },
