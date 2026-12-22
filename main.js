@@ -49,7 +49,7 @@
   let sim = null;            // the live simulation; null shows the poster image instead
   // Reduce Motion keeps the organism alive but calm: half speed, no travelling pulses, and
   // nodes and windows appear in place instead of flying out.
-  let still = false;         // true: the network is drawn once per change instead of animating
+  let still = reduceMotion;  // true: the network is drawn once per change instead of animating
   let open = -1;             // index of the open colony; -1 shows the three colonies
   let spread = 0;            // 0 = projects gathered at their colony, 1 = in place
   let tween = null;          // { from, to, t0, dur, done }
@@ -143,7 +143,6 @@
       btn.querySelector(".title").textContent = p.title;
       btn.querySelector(".short").textContent = p.short || p.title;
       btn.querySelector(".meta").textContent = p.meta;
-      btn.setAttribute("aria-label", p.title + ", " + p.meta); // the label shows the short title
       btn.addEventListener("mouseenter", () => hoverOnProject(p.index));
       btn.addEventListener("focus", () => hoverOnProject(p.index));
       btn.addEventListener("mouseleave", () => hoverOnProject(-1));
@@ -438,10 +437,12 @@
   }
 
   function openWin(build, from) {
-    if (!win.hidden) closeWin(true);
-    lastFocus = document.activeElement;
+    if (win.hidden) lastFocus = document.activeElement; // stepping to another project keeps it
+    else closeWin(true);
     winBody.replaceChildren();
     build(winBody);
+    winBody.scrollTop = 0;
+    win.classList.remove("scrolled");
     glassMode();
     body.classList.add("modal");
     syncInert();
@@ -511,6 +512,17 @@
     Sound.chime(p.index, true, q.x * 2 - 1);
     signal(q.x, q.y, 1.6, p.index);
     openProject(p, from);
+  }
+
+  // The previous or next project, from the foot of the window. It takes the open one's place
+  // in the history, so closing still leads back to the field or the sheet. With a colony open
+  // the field follows: the window grows out of the neighbour's node and closes back to it.
+  const neighbour = (p, by) => PROJECTS[(p.index + by + PROJECTS.length) % PROJECTS.length];
+  function stepTo(p) {
+    if (open >= 0) openGroup(groups.findIndex(g => g.id === p.group));
+    history.replaceState(Object.assign({}, history.state, { project: p.slug }), "", projectUrl(p));
+    chooseProject(p);
+    if (open >= 0 && !sheetOpen) lastFocus = nodeEls[p.index].btn;
   }
 
   // A project window: description, responsibilities and credits on the left; video and
@@ -588,6 +600,8 @@
         img.alt = p.title + ", image " + (k + 1) + " of " + shots.length;
         img.loading = "lazy";
         img.decoding = "async";
+        // upright images are held to the window's height
+        img.addEventListener("load", () => btn.classList.toggle("upright", img.naturalHeight > img.naturalWidth * 1.1));
         btn.append(img);
         btn.addEventListener("click", () => openLightbox(shots, k, p.title, btn));
         media.append(btn);
@@ -595,7 +609,20 @@
       if (!p.video && !p.film && !(p.images && p.images.length)) media.append(el("div", "img-slot", "Images to come"));
       const cols = el("div", "win-cols");
       cols.append(info, media);
-      root.append(head, cols);
+      const steps = el("nav", "win-steps");
+      steps.setAttribute("aria-label", "More projects");
+      [["Previous", -1], ["Next", 1]].forEach(([word, by]) => {
+        const q = neighbour(p, by), a = el("a");
+        a.href = projectUrl(q);
+        a.append(el("span", "step", word), " ", el("span", "step-title", q.short || q.title));
+        a.addEventListener("click", e => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey) return; // a new tab or window
+          e.preventDefault();
+          stepTo(q);
+        });
+        steps.append(a);
+      });
+      root.append(head, cols, steps);
     }, from || originOf(p));
     openSlug = p.slug;
     if (p.video || p.film) Sound.duck(true);
@@ -634,11 +661,10 @@
     const m = location.pathname.match(/^\/projects\/([^/]+)\/?$/);
     const p = m && bySlug[m[1]];
     if (p) {
-      if (!gateOpen && openSlug !== p.slug) openProject(p, null, true);
-      else if (left) { // that was only the image viewer's entry: keep stepping back
+      if (left) { // that was only the image viewer's entry: keep stepping back
         pushedProject = !!(history.state && history.state.pushed);
         dismiss();
-      }
+      } else if (!gateOpen && openSlug !== p.slug) openProject(p, null, true);
       return;
     }
     pushedProject = false;
@@ -650,6 +676,8 @@
   });
 
   win.querySelector(".win-close").addEventListener("click", () => dismiss());
+  // phones: the text scrolls under the × there, so a dark strip comes in behind it
+  winBody.addEventListener("scroll", () => win.classList.toggle("scrolled", winBody.scrollTop > 8), { passive: true });
   addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
     if (!closeLightbox() && !dismiss() && !closeSheet()) closeGroup();
@@ -994,7 +1022,7 @@
   ];
   const gateName = document.getElementById("gate-name");
   let welcomeAt = 0;
-  const welcomeTimer = setInterval(() => {
+  const welcomeTimer = reduceMotion ? 0 : setInterval(() => {
     welcomeAt = (welcomeAt + 1) % WELCOME.length;
     const [lang, word] = WELCOME[welcomeAt];
     gateName.lang = lang;
@@ -1017,16 +1045,31 @@
     track("enter", "Entered the site");
     Sound.chime(5, true, 0);
     signal(0.5, 0.5, 1.6, 5);
-    // a project's own page (projects/<slug>/) opens that project once the visitor is in
-    const linked = bySlug[body.dataset.project];
-    if (linked) openProject(linked, null, true);
   }
 
-  gate.hidden = false;
-  body.classList.add("gated");
-  syncInert();
-  document.getElementById("gate-enter").focus({ preventScroll: true });
-  gate.addEventListener("click", enter);
+  // The network answers the pointer on Enter: a signal leaves it and the veins gather there.
+  const enterBtn = document.getElementById("gate-enter");
+  let gateFood = null;
+  enterBtn.addEventListener("mouseenter", () => {
+    const c = centerOf(enterBtn);
+    gateFood = { x: c.x / innerWidth, y: c.y / innerHeight, s: 3 };
+    signal(gateFood.x, gateFood.y, 1.2, 5);
+  });
+  enterBtn.addEventListener("mouseleave", () => { gateFood = null; });
+
+  // A project's own page (projects/<slug>/) opens on that project, without the entry screen;
+  // the sound then starts with the first click or key press.
+  const linked = bySlug[body.dataset.project];
+  if (linked) {
+    gateOpen = false;
+    clearInterval(welcomeTimer); // (its window opens at the end of this script)
+  } else {
+    gate.hidden = false;
+    body.classList.add("gated");
+    syncInert();
+    enterBtn.focus({ preventScroll: true });
+    gate.addEventListener("click", enter);
+  }
 
   // ---------- Pointer and touch ----------
   // A finger disturbs the network only while it is down; a mouse while it is over the page.
@@ -1141,10 +1184,10 @@
   function feed(breath) {
     // breathing, and up to three times richer just after the food has moved (see layout)
     const b = (0.85 + 0.3 * breath) * (1 + 2 * Math.max(0, 1 - (now() - regather) / REGATHER_TIME));
-    sim.setFood(foodPoints().map(f => ({ x: f.x, y: f.y, s: f.s * b })).concat(bloomFood(), repellents()));
+    sim.setFood(foodPoints().map(f => ({ x: f.x, y: f.y, s: f.s * b })).concat(bloomFood(), gateOpen && gateFood ? [gateFood] : [], repellents()));
     // a pointer resting where it has just clicked lets the veins grow instead of tearing them
     const resting = blooms.some(b => Math.hypot(b.x * innerWidth - mouse.x, b.y * innerHeight - mouse.y) < 24);
-    const active = mouse.x >= 0 && !sheetOpen && win.hidden && !resting;
+    const active = !still && mouse.x >= 0 && !sheetOpen && win.hidden && !resting && !(gateOpen && gateFood);
     sim.setMouse(
       Math.max(0, mouse.x) / innerWidth, Math.max(0, mouse.y) / innerHeight,
       active ? Math.min(1, 0.15 + mouse.speed * 0.06) : 0
@@ -1185,14 +1228,23 @@
     sim.setGlass(ident, 1);
   }
 
-  // Still mode: grow a network for the current food and draw it once (CSS glass then).
+  // Still mode: grow a network for the current food, a few steps per frame so the page keeps
+  // answering, and draw it once at the end (CSS glass then). A newer change starts over.
+  let settling = 0;
   function settle() {
-    if (!sim || lost) return;
-    feed(0.5);
-    for (let i = 0; i < 400; i++) sim.step();
-    sim.setGlass(null, 0);
-    sim.setGlass(null, 1);
-    sim.render(0.5);
+    const run = ++settling;
+    let left = 400;
+    (function grow() {
+      if (run !== settling || !sim || lost) return;
+      signals = []; // a pulse would freeze halfway
+      feed(0.5);
+      for (let i = 0; i < 20; i++) sim.step();
+      left -= 20;
+      if (left > 0) { requestAnimationFrame(grow); return; }
+      sim.setGlass(null, 0);
+      sim.setGlass(null, 1);
+      sim.render(0.5);
+    })();
   }
 
   function goStill() {
@@ -1384,6 +1436,10 @@
     }, 500);
   }
 
+  if (linked) {
+    openProject(linked, null, true);
+    win.focus({ preventScroll: true }); // not the ×, which would show its focus ring on arrival
+  }
   tier = startTier();
   // The first network grows where the colonies finally sit. Their places depend on the
   // header's height, which settles once the web fonts arrive, so wait for those (at most

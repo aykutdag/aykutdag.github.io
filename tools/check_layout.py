@@ -64,6 +64,9 @@ CHECK_JS = r"""(mode) => {
     if (close && title && hit(R(close), R(title))) out.push('window: close button × title');
     const cols = win.querySelector('.win-cols');
     if (head && cols && hit(R(head), R(cols))) out.push('window: header × columns');
+    const steps = win.querySelector('.win-steps');
+    if (hit(R(cols), R(steps))) out.push('window: columns × previous / next');
+    pairs([...steps.children], 'window previous / next');
     ['.win-body', '.win-info', '.win-media', '.win-cols'].forEach(s => { const e = win.querySelector(s); if (e && e.scrollWidth > e.clientWidth + 1) out.push('window: horizontal overflow in ' + s + ' (' + e.scrollWidth + ' > ' + e.clientWidth + ')'); });
     const info = win.querySelector('.win-info'), media = win.querySelector('.win-media');
     if (info) pairs([...info.children].filter(visible), 'window info');
@@ -125,9 +128,8 @@ with sync_playwright() as p:
         pg.evaluate("document.querySelector('.win-close').click()"); pg.wait_for_timeout(500)
         if pg.evaluate("document.getElementById('win').hidden && document.body.classList.contains('sheet-open')") is not True:
             problems.append("sheet: closing a project did not return to the sheet")
-        # a project's own page opens its project after Enter
+        # a project's own page opens on its project
         pg.goto(BASE.rstrip("/") + "/projects/khora/"); pg.wait_for_timeout(1200)
-        pg.evaluate("document.getElementById('gate-enter').click()"); pg.wait_for_timeout(900)
         pg.evaluate("document.querySelectorAll('#win img').forEach(i => i.loading = 'eager')")  # lazy images far below the videos
         pg.wait_for_function("[...document.querySelectorAll('#win img')].every(i => i.complete)", timeout=20000)
         if "KHORA" not in (pg.evaluate("(document.getElementById('win-title') || {}).textContent") or ""):

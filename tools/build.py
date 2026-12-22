@@ -78,7 +78,7 @@ def replace_once(doc, pattern, new, flags=0):
     return doc
 
 
-def article(p, group_label):
+def article(p, group_label, prev, nxt):
     """The project window's content as static HTML (main.js rebuilds it the same way)."""
     out = ['<header class="win-head">',
            f'<div class="p-no">{esc(p["no"])} · {esc(group_label)}</div>',
@@ -104,10 +104,13 @@ def article(p, group_label):
         w, h = image_size(src)
         out.append(f'<img src="{esc(src)}" alt="{esc(p["title"])}, image {k + 1} of {len(imgs)}" width="{w}" height="{h}" loading="lazy" decoding="async">')
     out.append("</div></div>")
+    out.append('<nav class="win-steps" aria-label="More projects">' + "".join(
+        f'<a href="/projects/{esc(q["slug"])}/"><span class="step">{word}</span> <span class="step-title">{esc(q.get("short") or q["title"])}</span></a>'
+        for word, q in (("Previous", prev), ("Next", nxt))) + "</nav>")
     return "".join(out)
 
 
-def project_page(shell, p, group_label):
+def project_page(shell, p, group_label, prev, nxt):
     url = f"{SITE}/projects/{p['slug']}/"
     title = f"{p['title']} — Aykut Dağ"
     desc = describe(p)
@@ -135,7 +138,7 @@ def project_page(shell, p, group_label):
     doc = replace_once(doc, r'<script type="application/ld\+json">.*?</script>',
                        '<script type="application/ld+json">\n  ' + json.dumps(ld, ensure_ascii=False, indent=2).replace("\n", "\n  ") + "\n  </script>", re.S)
     doc = replace_once(doc, r"<body>", f'<body data-project="{esc(p["slug"])}">')
-    doc = replace_once(doc, r'<div id="win-body" class="win-body"></div>', f'<div id="win-body" class="win-body">{article(p, group_label)}</div>')
+    doc = replace_once(doc, r'<div id="win-body" class="win-body"></div>', f'<div id="win-body" class="win-body">{article(p, group_label, prev, nxt)}</div>')
     return doc
 
 
@@ -294,10 +297,10 @@ def main():
         if old.parent.name not in slugs:
             old.unlink()
             old.parent.rmdir()
-    for p in projects:
+    for i, p in enumerate(projects):
         d = pages / p["slug"]
         d.mkdir(parents=True, exist_ok=True)
-        (d / "index.html").write_text(project_page(shell, p, groups[p["group"]]), encoding="utf-8")
+        (d / "index.html").write_text(project_page(shell, p, groups[p["group"]], projects[i - 1], projects[(i + 1) % len(projects)]), encoding="utf-8")
 
     today = datetime.date.today().isoformat()
     urls = [SITE + "/"] + [f"{SITE}/projects/{s}/" for s in slugs]

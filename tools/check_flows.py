@@ -42,6 +42,10 @@ class Site:
         self.enter()
 
     def enter(self):
+        """Passes the entry screen; a project's own page opens without one."""
+        if self.p.evaluate("!!document.body.dataset.project"):
+            assert not self.p.is_visible("#gate"), "no entry screen on a project's page"
+            return
         self.p.click("#gate-enter")
         self.p.wait_for_selector("#gate", state="hidden")
 
@@ -103,6 +107,51 @@ def project_page_close(s):
     s.go(f"/projects/{SLUG}/")
     s.p.click(".win-close")
     s.expect("closing goes home", win=False, path="/")
+
+
+@flow
+def step_through_projects(s):
+    s.go(f"/projects/{SLUG}/")
+    slugs = s.p.evaluate("PROJECTS.map(p => p.slug)")
+    at = slugs.index(SLUG)
+    s.p.click(".win-steps a:last-child")
+    s.expect("next opens the next project", win=True, path=f"/projects/{slugs[at + 1]}/")
+    s.p.click(".win-steps a:first-child")
+    s.p.wait_for_timeout(700)
+    s.p.click(".win-steps a:first-child")
+    s.expect("previous wraps around", win=True, path=f"/projects/{slugs[at - 1]}/")
+    s.p.click(".win-close")
+    s.expect("one click closes", win=False, modal=False, path="/")
+    # from an open colony into the next one: the field follows
+    s.p.click(".colony-item:nth-child(1) .colony")
+    s.p.wait_for_timeout(1500)
+    s.p.click(".node-item.shown:last-child .node")
+    s.expect("last project of the colony", win=True)
+    s.p.wait_for_timeout(700)
+    s.p.click(".win-steps a:last-child")
+    s.expect("next crosses into the next colony", win=True)
+    assert s.p.evaluate("document.querySelector('#group-nav [aria-pressed=true]').textContent").startswith("Research"), "colony follows"
+    s.p.wait_for_timeout(700)
+    s.p.keyboard.press("Escape")
+    s.expect("Esc closes to the colony", win=False, colony=True, path="/")
+    assert s.p.evaluate("document.activeElement.className").startswith("node"), "focus is on the project's node"
+
+
+@flow
+def reduced_motion_stands_still(s):
+    s.p.emulate_media(reduced_motion="reduce")
+    s.p.goto(BASE + "/?gl=1", wait_until="load")
+    s.p.wait_for_timeout(3000)
+    if not s.p.evaluate("!!window.physarum"):
+        return
+    s.p.evaluate("() => { window.draws = 0; const f = physarum.render; physarum.render = b => { draws++; f(b); }; }")
+    word = s.p.inner_text("#gate-name")
+    s.p.wait_for_timeout(1500)
+    assert s.p.evaluate("draws") == 0 and s.p.inner_text("#gate-name") == word, "the entry screen stands still"
+    s.enter()
+    s.p.click(".colony-item:nth-child(1) .colony")
+    s.expect("a colony opens", colony=True)
+    s.p.wait_for_function("draws === 1", timeout=8000)
 
 
 @flow
