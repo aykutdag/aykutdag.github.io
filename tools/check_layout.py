@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright
 import sys, json
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8765/"
 ENGINE = sys.argv[2] if len(sys.argv) > 2 else "chromium"
+HOVER_MS = 480  # the meta line has opened by then
 ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else None
 VIEWPORTS = [
     ("1920x1080", 1920, 1080, 1, False), ("1536x864", 1536, 864, 1.25, False), ("1440x900", 1440, 900, 2, False),
@@ -99,6 +100,9 @@ with sync_playwright() as p:
             pg.evaluate(f"document.querySelectorAll('#group-nav button')[{gi + 1}].click()"); pg.wait_for_timeout(500)
             gname = pg.evaluate(f"GROUPS[{gi}].id")
             run(pg, f"colony {gname}", "field", problems)
+            for k in range(pg.locator(".node-item.shown").count()):  # a focused label grows by its meta line
+                pg.evaluate(f"document.querySelectorAll('.node-item.shown .node')[{k}].focus()"); pg.wait_for_timeout(HOVER_MS)
+                run(pg, f"colony {gname}, node {k + 1} focused", "field", problems)
             n = pg.locator(".node-item.shown").count()
             for k in range(n):
                 pg.evaluate(f"document.querySelectorAll('.node-item.shown .node')[{k}].click()")

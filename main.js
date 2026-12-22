@@ -277,7 +277,9 @@
 
   // Labels must never cover each other, a node or the header and footer. For each node (at
   // its final position) try the preferred side first, then the other side, then the same
-  // sides nudged up or down, and keep the first spot that is free and on screen.
+  // sides nudged up or down, and keep the first spot that is free and on screen. A pointed-at
+  // or focused label also shows its meta line and grows (one at a time), so there must be
+  // room for that too; only if no spot has it does the resting size decide alone.
   function placeLabels(g, tall, short) {
     const W = innerWidth, H = innerHeight;
     const hit = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
@@ -291,27 +293,31 @@
     });
     g.items.forEach(p => {
       const li = nodeEls[p.index].li, lab = li.querySelector(".label");
-      const w = lab.offsetWidth, h = lab.offsetHeight;
+      const meta = lab.querySelector(".meta");
+      const w = lab.offsetWidth, h = lab.offsetHeight - meta.offsetHeight, grown = Math.min(40, meta.scrollHeight);
       const x = p.fx * W, y = p.fy * H, gap = 32; // .label sits 50px from the 36px node's edge
       const prefer = tall ? (p.fx > 0.5 ? "left" : "right") : short ? "right" : (p.fx > 0.72 ? "left" : "right");
       const sides = tall || short ? [prefer] : [prefer, prefer === "right" ? "left" : "right"];
-      const rectFor = (side, dy) => {
+      const rectFor = (side, dy, extra) => {
         const l = side === "right" ? x + gap : x - gap - w;
-        return { l, r: l + w, t: y - h / 2 + dy, b: y + h / 2 + dy };
+        return { l, r: l + w, t: y - (h + extra) / 2 + dy, b: y + (h + extra) / 2 + dy };
       };
       let best = null;
-      for (const dy of [0, -0.6 * h, 0.6 * h, -1.2 * h, 1.2 * h]) {
-        for (const side of sides) {
-          const r = rectFor(side, dy);
-          if (r.l < 6 || r.r > W - 6 || r.t < 6 || r.b > H - 6) continue;
-          if (taken.some(o => hit(r, o))) continue;
-          best = { side, dy, r };
-          break;
+      for (const extra of grown ? [grown, 0] : [0]) {
+        for (const dy of [0, -0.6 * h, 0.6 * h, -1.2 * h, 1.2 * h]) {
+          for (const side of sides) {
+            const r = rectFor(side, dy, 0), big = rectFor(side, dy, extra);
+            if (big.l < 6 || big.r > W - 6 || big.t < 6 || big.b > H - 6) continue;
+            if (taken.some(o => hit(big, o) || (extra && o.big && hit(r, o.big)))) continue;
+            best = { side, dy, r };
+            break;
+          }
+          if (best) break;
         }
         if (best) break;
       }
-      if (!best) best = { side: sides[0], dy: 0, r: rectFor(sides[0], 0) }; // no free spot: keep the default
-      taken.push(best.r);
+      if (!best) best = { side: sides[0], dy: 0, r: rectFor(sides[0], 0, 0) }; // no free spot: keep the default
+      taken.push(Object.assign(best.r, { big: rectFor(best.side, best.dy, grown) }));
       li.classList.toggle("flip", best.side === "left");
       lab.style.setProperty("--dy", Math.round(best.dy) + "px");
     });
@@ -484,6 +490,7 @@
   const projectUrl = p => "/projects/" + p.slug + "/";
   let pushedProject = false; // the open project's address was added to the history here
   let openSlug = null;       // the project in the window, if any
+  let leaving = false;       // the visitor closed the project; stepping back out of its entries
 
   // The window grows out of the project's node, or out of the middle when it is not on screen.
   function originOf(p) {
@@ -594,10 +601,12 @@
   // The visitor closes the window: a project's address goes back to the home address.
   function dismiss() {
     if (win.hidden) return false;
+    if (leaving) return true;
     if (location.pathname.startsWith("/projects/")) {
       document.title = HOME_TITLE;
       if (pushedProject) {
         pushedProject = false;
+        leaving = true;
         history.back(); // popstate closes the window
         return true;
       }
@@ -609,17 +618,24 @@
   // Back and forward: a project address opens that project; otherwise the window closes and
   // the sheet shows or hides as it was at that point of the history.
   addEventListener("popstate", () => {
+    const left = leaving;
+    leaving = false;
     if (closeLightbox(true)) return; // back from the viewer: the window stays
     const m = location.pathname.match(/^\/projects\/([^/]+)\/?$/);
     const p = m && bySlug[m[1]];
     if (p) {
       if (!gateOpen && openSlug !== p.slug) openProject(p, null, true);
+      else if (left) { // that was only the image viewer's entry: keep stepping back
+        pushedProject = !!(history.state && history.state.pushed);
+        dismiss();
+      }
       return;
     }
     pushedProject = false;
     document.title = HOME_TITLE;
-    closeWin();
-    if (history.state && history.state.sheet) openSheet(null, true);
+    const toSheet = !!(history.state && history.state.sheet);
+    closeWin(toSheet && !sheetOpen); // at once when the sheet has to rise (after a reload)
+    if (toSheet) openSheet(null, true);
     else closeSheet(true);
   });
 
@@ -790,7 +806,7 @@
   // one wheel gesture that started at the top, so scrolling up to the top does not close it.
   let pull = 0, pullTimer = 0, lastWheel = 0, gestureFromTop = false;
   addEventListener("wheel", e => {
-    if (gateOpen || !win.hidden) return;
+    if (e.ctrlKey || gateOpen || !win.hidden) return; // Ctrl + wheel and trackpad pinches zoom
     const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY;
     const t = now();
     const fresh = t - lastWheel > 0.25;
