@@ -442,7 +442,7 @@ window.PROJECTS = [
     title: "Basilica of Saint Neophytos",
     short: "Saint Neophytos",
     role: "Independent work",
-    meta: "İznik · Research & digital installation",
+    meta: "İznik · 2026 · Research & digital installation",
     text: [
       "This project focuses on the submerged basilica on the shores of Lake İznik, one of the significant monuments of early Christianity. By integrating archaeological preservation with computational design, the work reinterprets the structure’s historical phases through data-driven modeling and algorithmic visualization.",
       "The project analyzes the basilica’s architectural geometry and temporal transformation, translating structural and environmental data into a layered digital narrative. Conceived as an immersive exhibition proposal, it bridges scientific research and artistic representation, offering a contemporary approach to the preservation and communication of İznik’s cultural heritage."
@@ -450,6 +450,7 @@ window.PROJECTS = [
     credits: [
       ["Type", "Independent research & digital installation"],
       ["Location", "İznik, Turkey"],
+      ["Date", "2026"],
       ["Team", "Aykut Dağ"]
     ],
     video: "Cqy3eO7X4Eo", cover: "img/basilica-cover.jpg",
