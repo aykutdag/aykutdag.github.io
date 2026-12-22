@@ -139,12 +139,14 @@
       const btn = el("button", "node");
       btn.type = "button";
       btn.innerHTML = '<span class="mark">' + glyphSVG(p.glyph) + '</span><span class="label"><span class="no"></span><span class="title"></span><span class="short"></span><span class="meta"></span></span>';
+      const award = p.meta.split(" · ").find(m => /prize|finalist/i.test(m));
+      if (award) btn.querySelector(".short").after(el("span", "award", award)); // always in view
       btn.querySelector(".no").textContent = p.no;
       btn.querySelector(".title").textContent = p.title;
       btn.querySelector(".short").textContent = p.short || p.title;
       btn.querySelector(".meta").textContent = p.meta;
-      btn.addEventListener("mouseenter", () => hoverOnProject(p.index));
-      btn.addEventListener("focus", () => hoverOnProject(p.index));
+      btn.addEventListener("mouseenter", () => { hoverOnProject(p.index); peekAtNode(p); });
+      btn.addEventListener("focus", () => { hoverOnProject(p.index); if (btn.matches(":focus-visible")) peekAtNode(p); });
       btn.addEventListener("mouseleave", () => hoverOnProject(-1));
       btn.addEventListener("blur", () => hoverOnProject(-1));
       btn.addEventListener("click", () => chooseProject(p));
@@ -166,7 +168,7 @@
       const q = posOf(PROJECTS[i]);
       Sound.chime(i, false, q.x * 2 - 1);
       signal(q.x, q.y, 1, i);
-    }
+    } else hidePeekImg();
   }
 
   function placeNodes() {
@@ -298,7 +300,8 @@
       const li = nodeEls[p.index].li, lab = li.querySelector(".label");
       const meta = lab.querySelector(".meta");
       lab.style.setProperty("--rest-w", lab.querySelector(".short").offsetWidth + "px"); // its dark ground at rest
-      const w = lab.offsetWidth, h = lab.offsetHeight - meta.offsetHeight, grown = Math.min(40, meta.scrollHeight);
+      const w = lab.offsetWidth, h = lab.offsetHeight - meta.offsetHeight, award = lab.querySelector(".award"),
+        grown = Math.max(0, Math.min(40, meta.scrollHeight) - (award ? award.offsetHeight : 0)); // it takes the award's place
       const x = p.fx * W, y = p.fy * H, gap = 32; // .label sits 50px from the 36px node's edge
       const prefer = tall ? (p.fx > 0.5 ? "left" : "right") : short ? "right" : (p.fx > 0.72 ? "left" : "right");
       const sides = tall || short ? [prefer] : [prefer, prefer === "right" ? "left" : "right"];
@@ -307,12 +310,12 @@
         return { l, r: l + w, t: y - (h + extra) / 2 + dy, b: y + (h + extra) / 2 + dy };
       };
       let best = null;
-      for (const extra of grown ? [grown, 0] : [0]) {
+      for (const [extra, clear] of [[grown, true], [0, true], [0, false]]) { // clear: of grown neighbours too
         for (const dy of [0, -0.6 * h, 0.6 * h, -1.2 * h, 1.2 * h]) {
           for (const side of sides) {
             const r = rectFor(side, dy, 0), big = rectFor(side, dy, extra);
             if (big.l < 6 || big.r > W - 6 || big.t < 6 || big.b > H - 6) continue;
-            if (taken.some(o => hit(big, o) || (extra && o.big && hit(r, o.big)))) continue;
+            if (taken.some(o => hit(big, o) || (clear && o.big && hit(r, o.big)))) continue;
             best = { side, dy, r };
             break;
           }
@@ -332,7 +335,6 @@
 
   // ---------- Opening and closing a colony ----------
   function abandon(points) {
-    if (still) return;
     const t = now();
     abandoned = abandoned.concat(points.map(q => ({ x: q.x, y: q.y, t0: t })));
   }
@@ -409,8 +411,8 @@
   function updateNav() {
     navBtns.forEach((b, k) => b.setAttribute("aria-pressed", k === open + 1));
     hintEl.textContent = open < 0
-      ? (touch ? "Drag to disturb · tap to grow veins · tap a colony to open it" : "Move to disturb · click to grow veins · select a colony")
-      : (touch ? "Tap a node to open a project" : "Click to grow veins · select a project · Esc to go back");
+      ? (touch ? "Tap to grow veins · tap a name to open it" : "Move to stir · click to grow veins · select a name to see its projects")
+      : (touch ? "Tap a project to open it" : "Click to grow veins · select a project · Esc to go back");
   }
   updateNav();
 
@@ -439,10 +441,11 @@
   function openWin(build, from) {
     if (win.hidden) lastFocus = document.activeElement; // stepping to another project keeps it
     else closeWin(true);
+    hidePeekImg();
     winBody.replaceChildren();
     build(winBody);
     winBody.scrollTop = 0;
-    win.classList.remove("scrolled");
+    win.classList.remove("scrolled", "named");
     glassMode();
     body.classList.add("modal");
     syncInert();
@@ -514,13 +517,15 @@
     openProject(p, from);
   }
 
-  // The previous or next project, from the foot of the window. It takes the open one's place
-  // in the history, so closing still leads back to the field or the sheet. With a colony open
+  // The previous or next project, from the foot of the window or with ← →. It takes the open
+  // one's place in the history, so closing still leads back to the field or the sheet; on a
+  // project's own page, where nothing lies behind it, it is a new entry, so Back returns. With a colony open
   // the field follows: the window grows out of the neighbour's node and closes back to it.
   const neighbour = (p, by) => PROJECTS[(p.index + by + PROJECTS.length) % PROJECTS.length];
   function stepTo(p) {
     if (open >= 0) openGroup(groups.findIndex(g => g.id === p.group));
-    history.replaceState(Object.assign({}, history.state, { project: p.slug }), "", projectUrl(p));
+    if (pushedProject) history.replaceState(Object.assign({}, history.state, { project: p.slug }), "", projectUrl(p));
+    else history.pushState({ project: p.slug }, "", projectUrl(p));
     chooseProject(p);
     if (open >= 0 && !sheetOpen) lastFocus = nodeEls[p.index].btn;
   }
@@ -597,14 +602,15 @@
         btn.setAttribute("aria-label", "Enlarge image " + (k + 1) + " of " + shots.length);
         const img = el("img");
         img.src = src;
-        img.alt = p.title + ", image " + (k + 1) + " of " + shots.length;
+        img.alt = altOf(p, src, k);
         img.loading = "lazy";
         img.decoding = "async";
         // upright images are held to the window's height
         img.addEventListener("load", () => btn.classList.toggle("upright", img.naturalHeight > img.naturalWidth * 1.1));
         btn.append(img);
-        btn.addEventListener("click", () => openLightbox(shots, k, p.title, btn));
+        btn.addEventListener("click", () => openLightbox(p, k, btn));
         media.append(btn);
+        if (p.notes && p.notes[src]) media.append(el("p", "shot-note", p.notes[src]));
       });
       if (!p.video && !p.film && !(p.images && p.images.length)) media.append(el("div", "img-slot", "Images to come"));
       const cols = el("div", "win-cols");
@@ -614,7 +620,9 @@
       [["Previous", -1], ["Next", 1]].forEach(([word, by]) => {
         const q = neighbour(p, by), a = el("a");
         a.href = projectUrl(q);
-        a.append(el("span", "step", word), " ", el("span", "step-title", q.short || q.title));
+        const step = el("span", "step", word);
+        if (q.group !== p.group) step.append(el("span", "step-group", " · " + groups.find(g => g.id === q.group).label));
+        a.append(step, " ", el("span", "step-title", q.short || q.title));
         a.addEventListener("click", e => {
           if (e.ctrlKey || e.metaKey || e.shiftKey) return; // a new tab or window
           e.preventDefault();
@@ -625,6 +633,7 @@
       root.append(head, cols, steps);
     }, from || originOf(p));
     openSlug = p.slug;
+    win.dataset.title = p.short || p.title; // for the strip on phones
     if (p.video || p.film) Sound.duck(true);
     document.title = p.title + " — Aykut Dağ";
     if (viaHistory) {
@@ -677,10 +686,42 @@
 
   win.querySelector(".win-close").addEventListener("click", () => dismiss());
   // phones: the text scrolls under the × there, so a dark strip comes in behind it
-  winBody.addEventListener("scroll", () => win.classList.toggle("scrolled", winBody.scrollTop > 8), { passive: true });
+  // with the project's name on it once its title has gone
+  winBody.addEventListener("scroll", () => {
+    win.classList.toggle("scrolled", winBody.scrollTop > 8);
+    win.classList.toggle("named", winBody.scrollTop > 90);
+  }, { passive: true });
   addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
     if (!closeLightbox() && !dismiss() && !closeSheet()) closeGroup();
+  });
+
+  // The images (or the text, if they fit) scroll with the wheel and the keyboard wherever the
+  // pointer and the focus are in the window, not only over the column itself. ← → step.
+  const COLUMNS = ".win-info, .win-media";
+  function scroller() {
+    const fits = e => !e || e.scrollHeight <= e.clientHeight + 1;
+    return [winBody, winBody.querySelector(".win-media"), winBody.querySelector(".win-info")].find(e => !fits(e) && getComputedStyle(e).overflowY === "auto");
+  }
+  win.addEventListener("wheel", e => {
+    if (e.ctrlKey || e.target.closest(COLUMNS)) return;
+    const s = scroller();
+    if (s && s !== winBody) s.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * s.clientHeight : e.deltaY;
+  }, { passive: true });
+  addEventListener("keydown", e => {
+    if (win.hidden || !openSlug || !lb.hidden || e.altKey || e.ctrlKey || e.metaKey || e.target.closest("video")) return;
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.repeat) {
+      stepTo(neighbour(bySlug[openSlug], e.key === "ArrowLeft" ? -1 : 1));
+      return;
+    }
+    const s = scroller();
+    if (!s || e.target.closest(COLUMNS)) return; // the browser scrolls a focused column itself
+    if (e.key === " " && e.target.closest("button, a")) return;
+    const page = s.clientHeight * 0.85;
+    const by = { ArrowDown: 60, ArrowUp: -60, PageDown: page, PageUp: -page, " ": e.shiftKey ? -page : page, Home: -1e6, End: 1e6 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    s.scrollBy({ top: by, behavior: reduceMotion || e.repeat ? "auto" : "smooth" });
   });
 
   // ---------- Image viewer ----------
@@ -690,19 +731,25 @@
   const lb = document.getElementById("lightbox");
   const lbImg = lb.querySelector(".lb-img");
   const lbCount = lb.querySelector(".lb-count");
-  let lbList = [], lbAt = 0, lbTitle = "", lbFrom = null;
+  const lbTitle = lb.querySelector(".lb-title");
+  let lbList = [], lbAt = 0, lbProject = null, lbFrom = null;
+
+  function altOf(p, src, k) {
+    return p.notes && p.notes[src] || p.title + ", image " + (k + 1) + " of " + p.images.length;
+  }
 
   function showShot(k) {
     lbAt = (k + lbList.length) % lbList.length;
     lbImg.src = lbList[lbAt];
-    lbImg.alt = lbTitle + ", image " + (lbAt + 1) + " of " + lbList.length;
+    lbImg.alt = altOf(lbProject, lbList[lbAt], lbAt);
     lbCount.textContent = (lbAt + 1) + " / " + lbList.length;
     [lbAt - 1, lbAt + 1].forEach(j => { new Image().src = lbList[(j + lbList.length) % lbList.length]; });
   }
 
-  function openLightbox(list, k, title, from) {
-    lbList = list; lbTitle = title; lbFrom = from;
-    lb.classList.toggle("single", list.length < 2);
+  function openLightbox(p, k, from) {
+    lbList = p.images; lbProject = p; lbFrom = from;
+    lbTitle.textContent = p.title;
+    lb.classList.toggle("single", lbList.length < 2);
     showShot(k);
     lb.hidden = false;
     win.inert = true;
@@ -745,8 +792,8 @@
 
   // ---------- Second layer: the portfolio sheet ----------
   // Scrolling down on the field (the wheel, PageDown / ↓ / Space, or the cue at the bottom,
-  // tapped or dragged up) raises a glass sheet with the portfolio as a document: intro,
-  // selected work, every project, about and contact. Its sections
+  // tapped or dragged up) raises a glass sheet with the portfolio as a document:
+  // selected work, every project, about, CV and contact. Its sections
   // are plain HTML written by tools/build.py. The sheet stays put while its content scrolls,
   // so the glass the simulation draws behind it never lags the text. It has its own history
   // entry, so the back button lowers it again.
@@ -947,6 +994,7 @@
   sortBtns.forEach(b => b.addEventListener("click", () => {
     sortBtns.forEach(x => x.setAttribute("aria-pressed", x === b));
     const byYear = b.dataset.sort === "year";
+    rowList.classList.toggle("by-year", byYear); // the project numbers would look out of order
     [...rowList.children]
       .sort((x, y) => (byYear ? y.dataset.year - x.dataset.year : 0) || x.dataset.order - y.dataset.order)
       .forEach(li => rowList.append(li));
@@ -968,25 +1016,41 @@
     if (t) track(t.dataset.track, t.dataset.trackTitle || t.dataset.track);
   });
 
-  // Pointing at a project on the sheet does what pointing at its node does; on desktops a row
-  // also shows its preview image beside the pointer.
+  // Pointing at a project on the sheet does what pointing at its node does. On desktops a row
+  // and a node also show a preview image: beside the list on screens with room for it (each
+  // row has its small one anyway), and beside the node on the side its label leaves free.
   const peekImg = el("img", "peek-img");
   peekImg.alt = "";
   peekImg.setAttribute("aria-hidden", "true");
-  sheet.append(peekImg);
+  body.append(peekImg);
+  const PEEK_W = 240, PEEK_H = 180; // its size in style.css
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;
   function hidePeekImg() { peekImg.classList.remove("on"); }
+  function showPeekImg(src, x, y) {
+    if (!finePointer || !src) return;
+    peekImg.src = src;
+    peekImg.style.transform = "translate(" + Math.round(x) + "px," + Math.round(y) + "px)";
+    peekImg.classList.add("on");
+  }
+  const thumbs = {};
+  function peekAtNode(p) {
+    const x = p.fx * innerWidth, y = p.fy * innerHeight; // where it ends up, also while it spreads out
+    const left = nodeEls[p.index].li.classList.contains("flip") ? x + 34 : x - 34 - PEEK_W;
+    if (left > 8 && left + PEEK_W < innerWidth - 8) {
+      showPeekImg(thumbs[p.slug], left, Math.max(groupNav.getBoundingClientRect().bottom + 8, Math.min(y - PEEK_H / 2, innerHeight - PEEK_H - 8)));
+    } else { // no room there: under the node, or over it
+      const under = y + 56 + PEEK_H < innerHeight - 8;
+      showPeekImg(thumbs[p.slug], Math.max(8, Math.min(x - PEEK_W / 2, innerWidth - PEEK_W - 8)), under ? y + 56 : y - 56 - PEEK_H);
+    }
+  }
   sheet.querySelectorAll("a[data-slug]").forEach(a => {
     const p = bySlug[a.dataset.slug];
+    if (a.dataset.thumb) thumbs[p.slug] = a.dataset.thumb;
     a.addEventListener("mouseenter", () => {
       hoverOnProject(p.index);
-      if (finePointer && a.dataset.thumb) { peekImg.src = a.dataset.thumb; peekImg.classList.add("on"); }
-    });
-    a.addEventListener("mousemove", e => {
-      if (!peekImg.classList.contains("on")) return;
-      const w = 260, h = peekImg.naturalHeight ? w * peekImg.naturalHeight / peekImg.naturalWidth : 180;
-      peekImg.style.transform = "translate(" + Math.min(e.clientX + 28, innerWidth - w - 16) + "px," +
-        Math.max(16, Math.min(e.clientY - h / 2, innerHeight - h - 16)) + "px)";
+      if (!a.dataset.thumb) return;
+      const r = a.getBoundingClientRect();
+      if (r.left > PEEK_W + 24) showPeekImg(a.dataset.thumb, r.left - PEEK_W - 16, Math.max(8, Math.min((r.top + r.bottom - PEEK_H) / 2, innerHeight - PEEK_H - 8)));
     });
     a.addEventListener("mouseleave", () => { hoverOnProject(-1); hidePeekImg(); });
     a.addEventListener("focus", () => hoverOnProject(p.index));
@@ -1039,6 +1103,9 @@
     clearInterval(welcomeTimer);
     Sound.set(true);
     body.classList.remove("gated");
+    // small screens have no room for the hint, so it takes the agent count's place for a while
+    body.classList.add("hinting");
+    setTimeout(() => body.classList.remove("hinting"), 8000);
     syncInert();
     gate.classList.add("out");
     setTimeout(() => { gate.hidden = true; }, 900);
@@ -1163,7 +1230,7 @@
     }
     return groups[open].items.map(p => {
       const q = posOf(p);
-      return { x: q.x, y: q.y, s: p.index === hoverProject ? 2.5 : 0.9, tone: p.index };
+      return { x: q.x, y: q.y, s: p.index === hoverProject ? 4 : 2.7, tone: p.index };
     });
   }
 
@@ -1184,10 +1251,14 @@
   function feed(breath) {
     // breathing, and up to three times richer just after the food has moved (see layout)
     const b = (0.85 + 0.3 * breath) * (1 + 2 * Math.max(0, 1 - (now() - regather) / REGATHER_TIME));
+    // up to eight projects share what fed three colonies: a wider patch each, or the veins pass them by
+    sim.params.foodRadius = open < 0 ? 4.5 : 14;
     sim.setFood(foodPoints().map(f => ({ x: f.x, y: f.y, s: f.s * b })).concat(bloomFood(), gateOpen && gateFood ? [gateFood] : [], repellents()));
     // a pointer resting where it has just clicked lets the veins grow instead of tearing them
     const resting = blooms.some(b => Math.hypot(b.x * innerWidth - mouse.x, b.y * innerHeight - mouse.y) < 24);
-    const active = !still && mouse.x >= 0 && !sheetOpen && win.hidden && !resting && !(gateOpen && gateFood);
+    // and one on a node or a colony leaves the veins that feed it alone
+    const onNode = groupsEl.matches(":hover") || coloniesEl.matches(":hover");
+    const active = !still && mouse.x >= 0 && !sheetOpen && win.hidden && !resting && !onNode && !(gateOpen && gateFood);
     sim.setMouse(
       Math.max(0, mouse.x) / innerWidth, Math.max(0, mouse.y) / innerHeight,
       active ? Math.min(1, 0.15 + mouse.speed * 0.06) : 0

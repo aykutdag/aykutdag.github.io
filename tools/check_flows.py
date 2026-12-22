@@ -138,6 +138,33 @@ def step_through_projects(s):
 
 
 @flow
+def back_after_next(s):
+    s.go(f"/projects/{SLUG}/")
+    slugs = s.p.evaluate("PROJECTS.map(p => p.slug)")
+    s.p.keyboard.press("ArrowRight")
+    s.expect("the right arrow opens the next project", win=True, path=f"/projects/{slugs[slugs.index(SLUG) + 1]}/")
+    s.p.go_back()
+    s.expect("back returns to the first one", win=True, path=f"/projects/{SLUG}/")
+
+
+@flow
+def window_scrolls_from_anywhere(s):
+    s.go(f"/projects/{SLUG}/")
+    s.p.wait_for_timeout(900)
+    top = lambda: s.p.evaluate("document.querySelector('.win-media').scrollTop")
+    for key in ("PageDown", "ArrowDown", " "):
+        was = top()
+        s.p.keyboard.press(key)
+        s.p.wait_for_timeout(700)
+        assert top() > was, f"{key!r} scrolls the images"
+    was = top()
+    s.p.mouse.move(400, 70)  # the window's header
+    s.p.mouse.wheel(0, 200)
+    s.p.wait_for_timeout(400)
+    assert top() > was, "the wheel over the header scrolls the images"
+
+
+@flow
 def reduced_motion_stands_still(s):
     s.p.emulate_media(reduced_motion="reduce")
     s.p.goto(BASE + "/?gl=1", wait_until="load")

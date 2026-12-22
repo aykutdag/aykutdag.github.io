@@ -102,10 +102,16 @@ def article(p, group_label, prev, nxt):
     imgs = p.get("images") or []
     for k, src in enumerate(imgs):
         w, h = image_size(src)
-        out.append(f'<img src="{esc(src)}" alt="{esc(p["title"])}, image {k + 1} of {len(imgs)}" width="{w}" height="{h}" loading="lazy" decoding="async">')
+        note = (p.get("notes") or {}).get(src)
+        alt = note or f'{p["title"]}, image {k + 1} of {len(imgs)}'
+        out.append(f'<img src="{esc(src)}" alt="{esc(alt)}" width="{w}" height="{h}" loading="lazy" decoding="async">')
+        if note:
+            out.append(f'<p class="shot-note">{esc(note)}</p>')
     out.append("</div></div>")
+    # a neighbour from another category says which
+    other = lambda q: f'<span class="step-group"> · {esc(q["group_label"])}</span>' if q["group"] != p["group"] else ""
     out.append('<nav class="win-steps" aria-label="More projects">' + "".join(
-        f'<a href="/projects/{esc(q["slug"])}/"><span class="step">{word}</span> <span class="step-title">{esc(q.get("short") or q["title"])}</span></a>'
+        f'<a href="/projects/{esc(q["slug"])}/"><span class="step">{word}{other(q)}</span> <span class="step-title">{esc(q.get("short") or q["title"])}</span></a>'
         for word, q in (("Previous", prev), ("Next", nxt))) + "</nav>")
     return "".join(out)
 
@@ -202,9 +208,23 @@ def sheet_html(data):
         return '<ul class="tl">' + "".join(out) + "</ul>"
 
     s = []
-    # 01 About: portrait beside the introduction, then the four areas of practice
+    s.append(f'<section class="s" data-section="work" aria-labelledby="h-work">{head("01", "Selected work", "work")}'
+             '<ul class="cards">' + "".join(card(p) for p in projects if p.get("featured")) + "</ul></section>")
+
+    counts = {g: sum(1 for p in projects if p["group"] == g) for g in groups}
+    filters = (f'<button type="button" class="pill" data-filter="all" aria-pressed="true">All <span class="count">{len(projects)}</span></button>'
+               + "".join(f'<button type="button" class="pill" data-filter="{g}" aria-pressed="false">{esc(groups[g]["label"])} '
+                         f'<span class="count">{counts[g]}</span></button>' for g in groups))
+    s.append(f'<section class="s" data-section="projects" aria-labelledby="h-projects">{head("02", "Projects", "projects")}'
+             f'<div class="tools"><div class="filters" role="group" aria-label="Show">{filters}</div>'
+             '<div class="sort" role="group" aria-label="Order"><span>Order</span>'
+             '<button type="button" data-sort="group" aria-pressed="true">Category</button>'
+             '<button type="button" data-sort="year" aria-pressed="false">Year</button></div></div>'
+             '<ol class="rows">' + "".join(row(i, p) for i, p in enumerate(projects)) + "</ol></section>")
+
+    # 03 About: portrait beside the introduction, then the four areas of practice
     pw, ph = image_size(about["photo"])
-    s.append(f'<section class="s s-about" data-section="about" aria-labelledby="h-about">{head("01", "About", "about")}'
+    s.append(f'<section class="s s-about" data-section="about" aria-labelledby="h-about">{head("03", "About", "about")}'
              f'<div class="about-top"><img class="portrait" src="{about["photo"]}" alt="Portrait of Aykut Dağ" width="{pw}" height="{ph}" loading="lazy" decoding="async">'
              f'<p class="lede">{esc(about["intro"])}</p>'
              f'<div class="about-now"><p class="now"><span class="now-k">Currently</span>{esc(about["now"])}</p>'
@@ -213,20 +233,6 @@ def sheet_html(data):
              '<button type="button" class="pill" data-to="contact">Contact</button></p></div></div>'
              '<ul class="areas">' + "".join(f'<li><h3>{esc(t)}</h3><p class="area-tags">{esc(tags)}</p><p>{esc(d)}</p></li>'
                                             for t, tags, d in about["areas"]) + "</ul></section>")
-    s.append(f'<section class="s" data-section="work" aria-labelledby="h-work">{head("02", "Selected work", "work")}'
-             '<ul class="cards">' + "".join(card(p) for p in projects if p.get("featured")) + "</ul></section>")
-
-    counts = {g: sum(1 for p in projects if p["group"] == g) for g in groups}
-    filters = (f'<button type="button" class="pill" data-filter="all" aria-pressed="true">All <span class="count">{len(projects)}</span></button>'
-               + "".join(f'<button type="button" class="pill" data-filter="{g}" aria-pressed="false">{esc(groups[g]["label"])} '
-                         f'<span class="count">{counts[g]}</span></button>' for g in groups))
-    s.append(f'<section class="s" data-section="projects" aria-labelledby="h-projects">{head("03", "Projects", "projects")}'
-             f'<div class="tools"><div class="filters" role="group" aria-label="Show">{filters}</div>'
-             '<div class="sort" role="group" aria-label="Order"><span>Order</span>'
-             '<button type="button" data-sort="group" aria-pressed="true">Category</button>'
-             '<button type="button" data-sort="year" aria-pressed="false">Year</button></div></div>'
-             '<ol class="rows">' + "".join(row(i, p) for i, p in enumerate(projects)) + "</ol></section>")
-
     # 04 CV: experience, education and honors, and the full PDF
     s.append(f'<section class="s s-cv" data-section="cv" aria-labelledby="h-cv">{head("04", "CV", "cv")}'
              '<div class="cv-cols">'
@@ -283,6 +289,7 @@ def main():
     projects = data["PROJECTS"]
     for i, p in enumerate(projects):
         p["no"] = f"{i + 1:02d}"
+        p["group_label"] = next(g["label"] for g in data["GROUPS"] if g["id"] == p["group"])
     new_previews = thumbs(projects)  # before the sheet, which reads their sizes
     write_sheet(data)
     subprocess.run([sys.executable, str(ROOT / "stamp.py")], cwd=ROOT, check=True)

@@ -23,7 +23,7 @@ window.Physarum = (function () {
     brightness: 0.72,    // overall field brightness; lower keeps the labels on top readable
     streakFade: 0.9,     // how long agent paths stay visible as hairs
     relief: 6.0,         // height-field strength for the lighting
-    disturbRadius: 80,   // CSS px
+    foodRadius: 4.5, disturbRadius: 80,   // CSS px
     signalSpeed: 520,    // CSS px per second
     burstShare: 0.09,    // share of all agents a click calls to its point
     burstSteps: 300,     // steps they take to pour out, fewer and fewer (a steady stream keeps the veins)
@@ -260,12 +260,16 @@ float box(vec2 p, vec2 b, float r) {
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 vec3 frost(vec2 p) {
-  vec3 c = textureLod(scene, p / res, 3.5).rgb * 0.28;
-  for (int i = 0; i < 6; i++) {
-    float a = float(i) * 1.0472 + 0.3;
-    c += textureLod(scene, (p + vec2(cos(a), sin(a)) * 14.0 * k) / res, 3.0).rgb * 0.12;
+  // taps on a golden-angle spiral: evenly spread, so no direction shows as a streak
+  vec3 c = vec3(0.0);
+  float sum = 0.0;
+  for (int i = 0; i < 16; i++) {
+    float r = sqrt((float(i) + 0.5) / 16.0), a = float(i) * 2.39996;
+    float w = 1.0 - 0.7 * r * r;
+    c += textureLod(scene, (p + vec2(cos(a), sin(a)) * r * 30.0 * k) / res, 3.6).rgb * w;
+    sum += w;
   }
-  return c;
+  return c / sum;
 }
 void main() {
   vec2 p = uv * res;
@@ -298,7 +302,9 @@ void main() {
     c.r = frost(p + off * 1.15).r;
     c.b = frost(p + off * 0.85).b;
   }
-  c = c * 0.48 + vec3(0.024, 0.030, 0.037); // darker tint: text on the glass stays readable
+  // darker tint, and a ceiling on what shines through: a bright knot behind the glass must
+  // not wash out the small grey text on it
+  c = 0.18 * (1.0 - exp(-c * 0.48 / 0.18)) + vec3(0.024, 0.030, 0.037);
 
   vec2 L = length(light) > 1e-3 ? normalize(light) : vec2(-0.6, 0.8);
   float facing = abs(dot(n, L));
@@ -568,7 +574,7 @@ void main() { o = vec4(1.0, 0.0, 0.0, 1.0); }`;
       const uf = prog.diffuse.u;
       gl.uniform1i(uf.trail, 0); gl.uniform2f(uf.res, tw, th);
       gl.uniform1f(uf.decay, P.decay); gl.uniform1f(uf.diffuse, P.diffuse);
-      gl.uniform1f(uf.foodR, 4.5 * k); gl.uniform1f(uf.disturbR, P.disturbRadius * k);
+      gl.uniform1f(uf.foodR, P.foodRadius * k); gl.uniform1f(uf.disturbR, P.disturbRadius * k);
       gl.uniform3fv(uf.food, food); gl.uniform1i(uf.nFood, nFood);
       gl.uniform3fv(uf.mouse, mouse);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
