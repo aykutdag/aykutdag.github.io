@@ -2,7 +2,8 @@
 // Behaviour is the classic biological model: agents sense the trail ahead,
 // turn towards it, move and deposit; the trail diffuses and decays; food
 // sources (project nodes) keep feeding it. The cursor disturbs the organism:
-// it scatters agents and tears the trail, and the network grows back.
+// it scatters agents and tears the trail, and the network grows back. A click plants a
+// burst: agents pour out of that point in rays, which branch and join the network as veins.
 // The "digital" look comes only from rendering (see FS_RENDER).
 window.Physarum = (function () {
   const MAX_FOOD = 16;
@@ -23,7 +24,11 @@ window.Physarum = (function () {
     streakFade: 0.9,     // how long agent paths stay visible as hairs
     relief: 6.0,         // height-field strength for the lighting
     disturbRadius: 80,   // CSS px
-    signalSpeed: 520     // CSS px per second
+    signalSpeed: 520,    // CSS px per second
+    burstShare: 0.09,    // share of all agents a click calls to its point
+    burstSteps: 300,     // steps they take to pour out, fewer and fewer (a steady stream keeps the veins)
+    burstRays: 7,        // veins they set out in
+    burstSpeed: 1.8      // extra speed at first (times the normal speed); it wears off
   };
 
   const VS_QUAD = `#version 300 es
@@ -50,6 +55,8 @@ uniform vec2 res;
 uniform float sa, sd, ra, speed, disturbR;
 uniform uint frame;
 uniform vec3 mouse;
+uniform vec4 burst; // a click: point (xy), share of agents called this step, seed of its rays
+uniform float burstRays, burstSpeed;
 out vec4 o;
 ${GLSL_RAND}
 float sense(vec2 pos, float a) {
@@ -73,10 +80,22 @@ void main() {
     pos += dm / max(dd, 1.0) * k * mouse.z * 5.0 * speed;
   }
 
+  // s.w: what is left of a burst's push (1 when called, then wearing off). While it lasts the
+  // agent moves faster and keeps to its ray; after that it senses and branches as usual.
+  float push = s.w * 0.975;
+  if (burst.z > 0.0 && rand(uvec2(gl_FragCoord.xy) + 7919u, frame) < burst.z) {
+    float ray = floor(rand(uvec2(gl_FragCoord.yx) + 104729u, frame) * burstRays);
+    float bend = rand(uvec2(uint(ray), 31u), uint(burst.w)) - 0.5; // uneven spacing
+    a = (ray + bend * 0.7 + burst.w * 0.618) * 6.2831853 / burstRays + (rnd - 0.5) * 0.25;
+    // spread along one step, or each step's agents would show as rings
+    pos = burst.xy + vec2(cos(a), sin(a)) * speed * (2.0 + (1.0 + burstSpeed) * rand(uvec2(gl_FragCoord.xy) + 15485u, frame));
+    push = 1.0;
+  } else if (push > 0.25) a = s.z + (a - s.z) * 0.35;
+
   // The field wraps around (a torus): agents bouncing off the walls would pile up into
   // bright lines along the screen edges.
-  pos = mod(pos + vec2(cos(a), sin(a)) * speed, res);
-  o = vec4(pos, a, s.w);
+  pos = mod(pos + vec2(cos(a), sin(a)) * speed * (1.0 + burstSpeed * push), res);
+  o = vec4(pos, a, push);
 }`;
 
   const VS_DEPOSIT = `#version 300 es
@@ -401,6 +420,7 @@ void main() { o = vec4(1.0, 0.0, 0.0, 1.0); }`;
     const food = new Float32Array(MAX_FOOD * 3);
     const sig = new Float32Array(MAX_SIGNALS * 4);
     const mouse = new Float32Array(3);
+    const burst = { x: 0, y: 0, left: 0, seed: 0 };
     let nFood = 0, frame = 0;
 
     // scale: trail (and canvas) pixels per CSS pixel; the caller picks it for the device.
@@ -476,6 +496,11 @@ void main() { o = vec4(1.0, 0.0, 0.0, 1.0); }`;
       mouse[0] = x * tw; mouse[1] = (1 - y) * th; mouse[2] = strength;
     }
 
+    // A click at x, y (0-1 screen space, y down): agents pour out of it over the next steps.
+    function setBurst(x, y) {
+      burst.x = x; burst.y = 1 - y; burst.left = P.burstSteps; burst.seed = (burst.seed + 1) % 997;
+    }
+
     // g: {x, y, w, h, r (corner radius), a (opacity), dim (how much it darkens the field around
     // it, 0.22 if left out), lx, ly (light direction, y up)} in CSS pixels, y down; or null for
     // no pane. slot 0: a window or the sheet; slot 1: the header's name block.
@@ -516,6 +541,9 @@ void main() { o = vec4(1.0, 0.0, 0.0, 1.0); }`;
       gl.uniform1f(uu.sa, P.sensorAngle); gl.uniform1f(uu.sd, P.sensorDist * k);
       gl.uniform1f(uu.ra, P.turn); gl.uniform1f(uu.speed, P.speed * k); gl.uniform1ui(uu.frame, frame);
       gl.uniform1f(uu.disturbR, P.disturbRadius * k); gl.uniform3fv(uu.mouse, mouse);
+      gl.uniform4f(uu.burst, burst.x * tw, burst.y * th, 2 * P.burstShare * burst.left / (P.burstSteps * P.burstSteps), burst.seed);
+      gl.uniform1f(uu.burstRays, P.burstRays); gl.uniform1f(uu.burstSpeed, P.burstSpeed);
+      if (burst.left > 0) burst.left--;
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       agents.reverse();
 
@@ -617,7 +645,7 @@ void main() { o = vec4(1.0, 0.0, 0.0, 1.0); }`;
     }
 
     return {
-      resize, setFood, setMouse, setSignals, setGlass, step, render, params: P, info,
+      resize, setFood, setMouse, setBurst, setSignals, setGlass, step, render, params: P, info,
       get agentCount() { return aw * ah; },
       get size() { return [tw, th]; }
     };

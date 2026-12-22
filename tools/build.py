@@ -53,6 +53,9 @@ def image_size(src):
 
 
 def poster(p):
+    """The still that stands for a project without images."""
+    if p.get("cover"):
+        return p["cover"]
     film = p.get("film")
     film = film[0] if isinstance(film, list) and film else film
     return (film or {}).get("poster")
@@ -79,14 +82,15 @@ def article(p, group_label):
     """The project window's content as static HTML (main.js rebuilds it the same way)."""
     out = ['<header class="win-head">',
            f'<div class="p-no">{esc(p["no"])} · {esc(group_label)}</div>',
-           f'<h2 id="win-title">{esc(p["title"])}</h2></header>',
+           f'<h2 id="win-title">{esc(p["title"])}</h2>',
+           '<p class="win-role">' + (f'<strong>{esc(p["role"])}</strong> · ' if p.get("role") else "") + f'{esc(p["meta"])}</p></header>',
            '<div class="win-cols"><div class="win-info">']
-    credits = [(k, v) for k, v in p.get("credits", []) if v]
-    if credits:
-        out.append('<dl class="credits">' + "".join(f"<dt>{esc(k)}</dt><dd>{esc(v)}</dd>" for k, v in credits) + "</dl>")
     out += [f"<p>{esc(t)}</p>" for t in (p.get("text") or [])]
     if p.get("duties"):
         out.append('<h3 class="sub">Responsibilities</h3><ul class="duties">' + "".join(f"<li>{esc(d)}</li>" for d in p["duties"]) + "</ul>")
+    credits = [(k, v) for k, v in p.get("credits", []) if v]
+    if credits:
+        out.append('<dl class="credits">' + "".join(f"<dt>{esc(k)}</dt><dd>{esc(v)}</dd>" for k, v in credits) + "</dl>")
     if p.get("credit"):
         out.append(f'<p class="credit">{esc(p["credit"])}</p>')
     links = list(p.get("links") or [])
@@ -180,7 +184,7 @@ def sheet_html(data):
         thumb_attr = f' data-thumb="{src}"' if src else ""  # the hover preview on desktops
         return (f'<li data-group="{p["group"]}" data-year="{newest}" data-order="{order}">'
                 f'<a class="row" href="/projects/{p["slug"]}/" data-slug="{p["slug"]}"{thumb_attr}>'
-                f'{pic}<span class="mark">{glyph[p["glyph"]]}</span><span class="row-no">{esc(p["no"])}</span>'
+                f'{pic}<span class="row-no">{esc(p["no"])}</span>'
                 f'<span class="row-title">{esc(p["title"])}</span><span class="row-meta">'
                 f'<span class="row-kind">{esc(kind)}</span><span class="row-place">{esc(place)}</span>'
                 f'<span class="row-year">{esc(years or "—")}</span></span></a></li>')

@@ -248,6 +248,34 @@ def resize_and_sound(s):
 
 
 @flow
+def click_grows_veins(s):
+    s.go("/?gl=1")
+    s.p.wait_for_timeout(800)
+    if not s.p.evaluate("!!window.physarum"):
+        return
+    s.p.evaluate("() => { window.bursts = []; const f = physarum.setBurst; physarum.setBurst = (x, y) => { bursts.push([x, y]); f(x, y); }; }")
+    s.p.mouse.click(640, 640)
+    assert s.p.evaluate("bursts") == [[0.5, 0.8]], f"a click bursts where it lands: {s.p.evaluate('bursts')}"
+    s.p.mouse.move(600, 600); s.p.mouse.down(); s.p.mouse.move(700, 640, steps=4); s.p.mouse.up()
+    assert s.p.evaluate("bursts.length") == 1, "a drag only disturbs"
+    s.p.click(".colony-item:nth-child(1) .colony")
+    s.expect("a colony still opens", colony=True)
+    assert s.p.evaluate("bursts.length") == 1, "a colony's click is not the field's"
+
+
+@flow
+def phone_way_back(s):
+    s.go()
+    s.p.set_viewport_size({"width": 390, "height": 844})
+    s.p.wait_for_timeout(450)
+    assert not s.p.is_visible("#group-nav button"), "no second menu on phones"
+    s.p.click(".colony-item:nth-child(2) .colony")
+    s.expect("colony opens", colony=True)
+    s.p.click("#group-nav button:first-child")
+    s.expect("All work goes back", colony=False)
+
+
+@flow
 def lost_context(s):
     s.go("/?gl=1")
     s.p.wait_for_timeout(500)

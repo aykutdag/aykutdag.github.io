@@ -17,6 +17,7 @@
   const SIGNAL_LIFE = 3.5;  // seconds a signal keeps travelling
   const OPEN_TIME = 1.4;    // seconds for a colony's projects to spread out
   const CLOSE_TIME = 0.7;   // seconds for them to be drawn back in
+  const BLOOM_TIME = 12;    // seconds a clicked point keeps feeding the veins it grew
   const ABANDON_TIME = 3;   // seconds an abandoned food source keeps pushing the network away
   const body = document.body;
   const canvas = document.getElementById("field");
@@ -57,6 +58,7 @@
   let lastFocus = null;
   let signals = [];
   let abandoned = [];        // { x, y, t0 }: food sources the organism has just left
+  let blooms = [];           // { x, y, t0 }: points the visitor clicked on the field
   const mouse = { x: -1, y: -1, px: -1, py: -1, speed: 0 };
   let sheetOpen = false;     // the portfolio sheet is up (see "Second layer")
   let sheetMoving = false;   // it is rising, falling or following a finger
@@ -103,7 +105,7 @@
     btn.innerHTML = '<span class="ring"><span class="count"></span></span><span class="label"><span class="title"></span><span class="meta"></span></span>';
     btn.querySelector(".count").textContent = g.items.length;
     btn.querySelector(".title").textContent = g.label;
-    btn.querySelector(".meta").textContent = g.note + " · " + g.items.length + " projects";
+    btn.querySelector(".meta").textContent = g.note; // the ring shows how many
     btn.addEventListener("mouseenter", () => hoverOnColony(gi));
     btn.addEventListener("focus", () => hoverOnColony(gi));
     btn.addEventListener("mouseleave", () => hoverOnColony(-1));
@@ -141,6 +143,7 @@
       btn.querySelector(".title").textContent = p.title;
       btn.querySelector(".short").textContent = p.short || p.title;
       btn.querySelector(".meta").textContent = p.meta;
+      btn.setAttribute("aria-label", p.title + ", " + p.meta); // the label shows the short title
       btn.addEventListener("mouseenter", () => hoverOnProject(p.index));
       btn.addEventListener("focus", () => hoverOnProject(p.index));
       btn.addEventListener("mouseleave", () => hoverOnProject(-1));
@@ -192,7 +195,7 @@
   // name sets the width (on narrow screens the role does, kept at a readable size, and the
   // name grows to match); the role is sized to it and the tagline tracked out to it, and
   // what font sizes cannot reach exactly goes into the word spaces.
-  const LINE_MIN = 11; // px: the smallest the role and the tagline may get
+  const LINE_MIN = 12; // px: the smallest the role and the tagline may get
   function fitIdent() {
     const name = topEl.querySelector(".name"), role = topEl.querySelector(".role"), tags = topEl.querySelector(".tags");
     [name, role, tags].forEach(e => { e.style.fontSize = e.style.letterSpacing = e.style.wordSpacing = ""; });
@@ -224,7 +227,8 @@
     body.classList.toggle("tall", tall);
     body.classList.toggle("short", short);
     document.documentElement.style.setProperty("--top-h", topEl.offsetHeight + "px");
-    const top = Math.min(0.5, Math.max(0.3, (topEl.offsetHeight + 56) / innerHeight));
+    // below the header, and on phones below the way back that hangs under it
+    const top = Math.min(0.5, Math.max(0.3, (topEl.offsetHeight + 56) / innerHeight, (groupNav.getBoundingClientRect().bottom + 26) / innerHeight));
     // nodes stay above the footer and its cue (two rows on phones)
     const footTop = document.querySelector(".foot").getBoundingClientRect().top;
     const bottom = Math.min(short ? 0.82 : 0.88, (footTop - 26) / innerHeight);
@@ -294,6 +298,7 @@
     g.items.forEach(p => {
       const li = nodeEls[p.index].li, lab = li.querySelector(".label");
       const meta = lab.querySelector(".meta");
+      lab.style.setProperty("--rest-w", lab.querySelector(".short").offsetWidth + "px"); // its dark ground at rest
       const w = lab.offsetWidth, h = lab.offsetHeight - meta.offsetHeight, grown = Math.min(40, meta.scrollHeight);
       const x = p.fx * W, y = p.fy * H, gap = 32; // .label sits 50px from the 36px node's edge
       const prefer = tall ? (p.fx > 0.5 ? "left" : "right") : short ? "right" : (p.fx > 0.72 ? "left" : "right");
@@ -396,6 +401,7 @@
     const b = el("button", null, g.label);
     b.type = "button";
     if (k > 0) b.append(el("span", "count", String(g.items.length)));
+    else b.prepend(el("span", "back", "← ")); // on phones, where this is the way back
     b.addEventListener("click", e => (k === 0 ? closeGroup() : openGroup(k - 1, e.detail === 0)));
     groupNav.append(b);
     return b;
@@ -404,8 +410,8 @@
   function updateNav() {
     navBtns.forEach((b, k) => b.setAttribute("aria-pressed", k === open + 1));
     hintEl.textContent = open < 0
-      ? (touch ? "Drag to disturb the network · tap a colony to open it" : "Move to disturb the network · select a colony to open it")
-      : (touch ? "Tap a node to open a project" : "Select a node to open a project · Esc returns to all colonies");
+      ? (touch ? "Drag to disturb · tap to grow veins · tap a colony to open it" : "Move to disturb · click to grow veins · select a colony")
+      : (touch ? "Tap a node to open a project" : "Click to grow veins · select a project · Esc to go back");
   }
   updateNav();
 
@@ -507,8 +513,8 @@
     openProject(p, from);
   }
 
-  // A project window: credits, description and responsibilities on the left; video and
-  // images on the right. While a video is open the site's own sound steps aside.
+  // A project window: description, responsibilities and credits on the left; video and
+  // images on the right (on phones the first of them comes before the text). While a video is open the site's own sound steps aside.
   // viaHistory: opened by the address (back / forward, a project page), so nothing is pushed.
   function openProject(p, from, viaHistory) {
     track("project/" + p.glyph, p.title);
@@ -516,17 +522,21 @@
       const head = el("header", "win-head");
       head.append(el("div", "p-no", p.no + " · " + groups.find(g => g.id === p.group).label));
       const h = el("h2", null, p.title); h.id = "win-title"; head.append(h);
+      const facts = el("p", "win-role");
+      if (p.role) facts.append(el("strong", null, p.role), " · ");
+      facts.append(p.meta);
+      head.append(facts);
 
       const info = el("div", "win-info");
-      const dl = el("dl", "credits");
-      p.credits.filter(([, v]) => v).forEach(([k, v]) => { dl.append(el("dt", null, k), el("dd", null, v)); });
-      info.append(dl);
       [].concat(p.text || []).forEach(t => info.append(el("p", null, t)));
       if (p.duties && p.duties.length) {
         const ul = el("ul", "duties");
         p.duties.forEach(d => ul.append(el("li", null, d)));
         info.append(el("h3", "sub", "Responsibilities"), ul);
       }
+      const dl = el("dl", "credits");
+      p.credits.filter(([, v]) => v).forEach(([k, v]) => { dl.append(el("dt", null, k), el("dd", null, v)); });
+      info.append(dl);
       if (p.credit) info.append(el("p", "credit", p.credit));
       const links = (p.links || []).concat(p.video ? [{ label: "Watch on YouTube", href: "https://www.youtube.com/watch?v=" + p.video, icon: "youtube" }] : []);
       if (links.length) {
@@ -1027,6 +1037,19 @@
   addEventListener("pointercancel", lift);
   document.documentElement.addEventListener("mouseleave", () => { mouse.x = -1; });
 
+  // A click (or tap) on the open field grows new veins there: agents pour out of the point,
+  // which feeds them for a while, so the veins join the network. A drag only disturbs.
+  let press = null;
+  canvas.addEventListener("pointerdown", e => { press = { x: e.clientX, y: e.clientY }; });
+  canvas.addEventListener("click", e => {
+    if (!sim || lost || !press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) return;
+    const x = e.clientX / innerWidth, y = e.clientY / innerHeight;
+    blooms = blooms.slice(-2).concat({ x, y, t0: now() });
+    sim.setBurst(x, y);
+    signal(x, y, 1.2, Math.round((1 - y) * 12));
+    if (still) settle();
+  });
+
   // ---------- Simulation and quality ----------
   // Tiers are trail sizes in megapixels; the canvas renders at the same size. A device starts
   // at a tier that suits it, and while frames take too long the governor steps down. Below the
@@ -1108,11 +1131,20 @@
     return abandoned.map(a => ({ x: a.x, y: a.y, s: -0.12 * (1 - (t - a.t0) / ABANDON_TIME) }));
   }
 
+  // Clicked points feed the network, less and less over BLOOM_TIME.
+  function bloomFood() {
+    const t = now();
+    blooms = blooms.filter(b => t - b.t0 < BLOOM_TIME);
+    return blooms.map(b => ({ x: b.x, y: b.y, s: 1.6 * (1 - (t - b.t0) / BLOOM_TIME) }));
+  }
+
   function feed(breath) {
     // breathing, and up to three times richer just after the food has moved (see layout)
     const b = (0.85 + 0.3 * breath) * (1 + 2 * Math.max(0, 1 - (now() - regather) / REGATHER_TIME));
-    sim.setFood(foodPoints().map(f => ({ x: f.x, y: f.y, s: f.s * b })).concat(repellents()));
-    const active = mouse.x >= 0 && !sheetOpen && win.hidden;
+    sim.setFood(foodPoints().map(f => ({ x: f.x, y: f.y, s: f.s * b })).concat(bloomFood(), repellents()));
+    // a pointer resting where it has just clicked lets the veins grow instead of tearing them
+    const resting = blooms.some(b => Math.hypot(b.x * innerWidth - mouse.x, b.y * innerHeight - mouse.y) < 24);
+    const active = mouse.x >= 0 && !sheetOpen && win.hidden && !resting;
     sim.setMouse(
       Math.max(0, mouse.x) / innerWidth, Math.max(0, mouse.y) / innerHeight,
       active ? Math.min(1, 0.15 + mouse.speed * 0.06) : 0
